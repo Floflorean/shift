@@ -9,6 +9,7 @@
 [![Android](https://img.shields.io/badge/Android-8%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/Floflorean/shift/releases/latest)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://developer.android.com/compose)
 [![Offline](https://img.shields.io/badge/Network-No%20Internet%20Permission-0F1215?style=flat-square)](#privacy--permissions)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-7C3AED?style=flat-square)](LICENSE)
 
 *Or browse [all releases](https://github.com/Floflorean/shift/releases) · Inspired by [Tichau/FileConverter](https://github.com/Tichau/FileConverter) on Windows.*
 
@@ -71,3 +72,7 @@ The optimized R8 `arm64-v8a` APK will be written to `app/build/outputs/apk/relea
 
 - [**Sift**](https://github.com/Floflorean/sift-gallery-cleaner) — Offline swipe cleaner for your Android photo & video gallery.
 - [**Sift Files**](https://github.com/Floflorean/sift-files-cleaner) — Offline swipe cleaner with built-in previews for PDFs, spreadsheets, Word docs, and downloads.
+
+## License
+
+Licensed under the [GNU General Public License v3.0](LICENSE) (includes FFmpeg GPL encoders via `dev.ffmpegkit-maintained:ffmpeg-kit-full-gpl`).
