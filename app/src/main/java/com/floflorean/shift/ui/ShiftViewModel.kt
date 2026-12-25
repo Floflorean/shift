@@ -17,8 +17,11 @@ import com.floflorean.shift.data.ShiftRepository
 import com.floflorean.shift.data.ShiftState
 import com.floflorean.shift.domain.FormatCatalog
 import com.floflorean.shift.engine.MediaConverterEngine
+import com.floflorean.shift.engine.OutputStorage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -45,6 +48,7 @@ data class ShiftUiState(
     val isLoading: Boolean = true,
     val isDarkAmoled: Boolean = true,
     val autoSaveToDownloads: Boolean = true,
+    val deleteOriginalAfterConvert: Boolean = false,
     val activeTab: ShiftTab = ShiftTab.CONVERT,
     val queuedFiles: List<PickedFile> = emptyList(),
     val selectedFormat: OutputFormat? = null,
@@ -87,6 +91,9 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
     private val _notices = MutableSharedFlow<ShiftNotice>(extraBufferCapacity = 4)
     val notices: SharedFlow<ShiftNotice> = _notices.asSharedFlow()
 
+    private val _pendingTrashUris = MutableSharedFlow<List<Uri>>(extraBufferCapacity = 2)
+    val pendingTrashUris: SharedFlow<List<Uri>> = _pendingTrashUris.asSharedFlow()
+
     private var conversionJob: Job? = null
     private var undoStateSnapshot: ShiftState? = null
 
@@ -98,6 +105,7 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
                     isLoading = false,
                     isDarkAmoled = loaded.isDarkAmoled,
                     autoSaveToDownloads = loaded.autoSaveToDownloads,
+                    deleteOriginalAfterConvert = loaded.deleteOriginalAfterConvert,
                     presets = loaded.presets,
                     history = loaded.history
                 )
@@ -112,6 +120,7 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     isDarkAmoled = loaded.isDarkAmoled,
                     autoSaveToDownloads = loaded.autoSaveToDownloads,
+                    deleteOriginalAfterConvert = loaded.deleteOriginalAfterConvert,
                     presets = loaded.presets,
                     history = loaded.history
                 )
@@ -134,6 +143,15 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
         emitNotice(
             if (enabled) "Auto-save to Downloads/Shift enabled"
             else "Auto-save to Downloads paused"
+        )
+    }
+
+    fun toggleDeleteOriginal(enabled: Boolean) {
+        _uiState.update { it.copy(deleteOriginalAfterConvert = enabled) }
+        persistCurrentState()
+        emitNotice(
+            if (enabled) "Original files will be deleted after conversion"
+            else "Original files will be kept"
         )
     }
 
@@ -329,6 +347,21 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     persistCurrentState()
+
+                    if (state.deleteOriginalAfterConvert && errors.isEmpty() && results.isNotEmpty()) {
+                        val sourceUris = files.map { Uri.parse(it.uriString) }
+                        val deleteOutcome = withContext(Dispatchers.IO) {
+                            OutputStorage.deleteOriginalUris(getApplication(), sourceUris)
+                        }
+                        if (deleteOutcome.needsTrashConfirmUris.isNotEmpty()) {
+                            _pendingTrashUris.tryEmit(deleteOutcome.needsTrashConfirmUris)
+                        } else if (deleteOutcome.deletedDirectlyCount > 0) {
+                            val n = deleteOutcome.deletedDirectlyCount
+                            emitNotice("Deleted $n original file${if (n == 1) "" else "s"}")
+                        } else if (deleteOutcome.failedCount > 0) {
+                            emitNotice("Original file is protected by its source app")
+                        }
+                    }
                 }
             } catch (_: CancellationException) {
                 _uiState.update { it.copy(jobState = ConversionJobState.Idle) }
@@ -426,7 +459,8 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
                 presets = prev.presets,
                 history = prev.history,
                 isDarkAmoled = prev.isDarkAmoled,
-                autoSaveToDownloads = prev.autoSaveToDownloads
+                autoSaveToDownloads = prev.autoSaveToDownloads,
+                deleteOriginalAfterConvert = prev.deleteOriginalAfterConvert
             )
         }
         persistCurrentState()
@@ -438,7 +472,8 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
             presets = s.presets,
             history = s.history,
             isDarkAmoled = s.isDarkAmoled,
-            autoSaveToDownloads = s.autoSaveToDownloads
+            autoSaveToDownloads = s.autoSaveToDownloads,
+            deleteOriginalAfterConvert = s.deleteOriginalAfterConvert
         )
     }
 
@@ -448,7 +483,8 @@ class ShiftViewModel(application: Application) : AndroidViewModel(application) {
             presets = s.presets,
             history = s.history,
             isDarkAmoled = s.isDarkAmoled,
-            autoSaveToDownloads = s.autoSaveToDownloads
+            autoSaveToDownloads = s.autoSaveToDownloads,
+            deleteOriginalAfterConvert = s.deleteOriginalAfterConvert
         )
         viewModelScope.launch {
             repository.save(stateToSave)

@@ -6,10 +6,14 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -46,6 +50,8 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,8 +86,10 @@ import com.floflorean.shift.ui.screens.SegmentedChoiceRow
 import com.floflorean.shift.ui.theme.ShiftTheme
 import com.floflorean.shift.ui.theme.ShiftType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Translucent Quick Share Sheet overlay triggered from Android's system Share menu.
@@ -120,13 +128,19 @@ class ShareConvertActivity : ComponentActivity() {
             var selectedFormat by remember { mutableStateOf<OutputFormat?>(null) }
             var quality by remember { mutableStateOf(QualityLevel.BALANCED) }
             var scale by remember { mutableStateOf(ScalePreset.ORIGINAL) }
+            var deleteOriginal by remember { mutableStateOf(false) }
             var optionsExpanded by remember { mutableStateOf(false) }
             var jobState by remember { mutableStateOf<ConversionJobState>(ConversionJobState.Idle) }
             var activeJob by remember { mutableStateOf<Job?>(null) }
 
+            val trashLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartIntentSenderForResult()
+            ) { /* System trash confirmation finished */ }
+
             LaunchedEffect(Unit) {
                 val loaded = repository.load()
                 appState = loaded
+                deleteOriginal = loaded.deleteOriginalAfterConvert
                 val inspected = incomingUris.mapNotNull { engine.inspectUri(it) }
                 files = inspected
                 selectedFormat = FormatCatalog.defaultTargetFormatFor(inspected)
@@ -159,10 +173,29 @@ class ShareConvertActivity : ComponentActivity() {
                             jobState = ConversionJobState.Failed(errors.first())
                         } else {
                             haptics.confirm()
-                            val updatedState = loaded.copy(history = (results + loaded.history).take(120))
+                            val updatedState = loaded.copy(
+                                history = (results + loaded.history).take(120),
+                                deleteOriginalAfterConvert = deleteOriginal
+                            )
                             appState = updatedState
                             repository.save(updatedState)
                             jobState = ConversionJobState.Completed(results, errors)
+
+                            if (deleteOriginal && errors.isEmpty() && results.isNotEmpty()) {
+                                val outcome = withContext(Dispatchers.IO) {
+                                    OutputStorage.deleteOriginalUris(this@ShareConvertActivity, incomingUris)
+                                }
+                                if (outcome.needsTrashConfirmUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    runCatching {
+                                        val pi = MediaStore.createTrashRequest(
+                                            contentResolver,
+                                            outcome.needsTrashConfirmUris,
+                                            true
+                                        )
+                                        trashLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                                    }
+                                }
+                            }
                         }
                     } catch (_: CancellationException) {
                         jobState = ConversionJobState.Idle
@@ -437,9 +470,9 @@ class ShareConvertActivity : ComponentActivity() {
                                             }
                                         }
 
-                                        // Collapsible Quality & Scale
+                                        // Collapsible Quality, Scale & Auto-Delete
                                         val target = selectedFormat
-                                        if (target != null && (FormatCatalog.supportsQuality(target) || FormatCatalog.supportsScale(target))) {
+                                        if (target != null) {
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -460,9 +493,10 @@ class ShareConvertActivity : ComponentActivity() {
                                                     val summary = buildList {
                                                         if (FormatCatalog.supportsQuality(target)) add(quality.label)
                                                         if (FormatCatalog.supportsScale(target)) add(scale.label)
+                                                        if (deleteOriginal) add("Delete original")
                                                     }.joinToString(" · ")
                                                     Text(
-                                                        text = "Options · $summary",
+                                                        text = if (summary.isNotEmpty()) "Options · $summary" else "Options",
                                                         color = colors.textSecondary,
                                                         style = ShiftType.Caption.copy(fontWeight = FontWeight.Medium)
                                                     )
@@ -504,6 +538,36 @@ class ShareConvertActivity : ComponentActivity() {
                                                                     haptics.tick()
                                                                     scale = ScalePreset.entries[idx]
                                                                 }
+                                                            )
+                                                        }
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                        ) {
+                                                            Text(
+                                                                text = "Delete original after converting",
+                                                                color = colors.textPrimary,
+                                                                style = ShiftType.RowTitle
+                                                            )
+                                                            Switch(
+                                                                checked = deleteOriginal,
+                                                                onCheckedChange = { checked ->
+                                                                    haptics.toggle(checked)
+                                                                    deleteOriginal = checked
+                                                                    appState?.let { st ->
+                                                                        val next = st.copy(deleteOriginalAfterConvert = checked)
+                                                                        appState = next
+                                                                        scope.launch { repository.save(next) }
+                                                                    }
+                                                                },
+                                                                colors = SwitchDefaults.colors(
+                                                                    checkedThumbColor = androidx.compose.ui.graphics.Color.White,
+                                                                    checkedTrackColor = colors.accentSolid,
+                                                                    uncheckedThumbColor = colors.textSecondary,
+                                                                    uncheckedTrackColor = colors.surfaceCard,
+                                                                    uncheckedBorderColor = androidx.compose.ui.graphics.Color.Transparent
+                                                                )
                                                             )
                                                         }
                                                     }

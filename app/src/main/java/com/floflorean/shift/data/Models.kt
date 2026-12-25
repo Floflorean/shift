@@ -89,7 +89,8 @@ data class ShiftState(
     val presets: List<ConversionPreset> = emptyList(),
     val history: List<ConversionHistoryItem> = emptyList(),
     val isDarkAmoled: Boolean = true,
-    val autoSaveToDownloads: Boolean = true
+    val autoSaveToDownloads: Boolean = true,
+    val deleteOriginalAfterConvert: Boolean = false
 )
 
 data class PickedFile(

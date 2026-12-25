@@ -6,10 +6,17 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.floflorean.shift.data.ConversionHistoryItem
 import java.io.File
+
+data class OriginalDeleteResult(
+    val deletedDirectlyCount: Int = 0,
+    val needsTrashConfirmUris: List<Uri> = emptyList(),
+    val failedCount: Int = 0
+)
 
 /**
  * Handles saving converted files into private app outputs (for instant FileProvider sharing/history)
@@ -132,5 +139,52 @@ object OutputStorage {
             context.startActivity(Intent.createChooser(intent, item.outputName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             true
         }.getOrDefault(false)
+    }
+
+    /**
+     * Attempts to delete original source files after a verified conversion.
+     * - SAF documents supporting delete are removed immediately via DocumentsContract.
+     * - MediaStore URIs on Android 11+ (API 30+) that require system confirmation are collected
+     *   in [OriginalDeleteResult.needsTrashConfirmUris] for MediaStore.createTrashRequest().
+     * - Read-only third-party FileProvider URIs are counted in [OriginalDeleteResult.failedCount].
+     */
+    fun deleteOriginalUris(context: Context, uris: List<Uri>): OriginalDeleteResult {
+        var deletedDirectly = 0
+        val needsConfirm = mutableListOf<Uri>()
+        var failed = 0
+        val resolver = context.contentResolver
+
+        for (uri in uris.distinct()) {
+            // 1. SAF Document URI (e.g. Files app / Downloads)
+            if (DocumentsContract.isDocumentUri(context, uri)) {
+                val deleted = runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false)
+                if (deleted) {
+                    deletedDirectly++
+                    continue
+                }
+            }
+
+            // 2. MediaStore URI on Android 11+ -> request safe native Trash confirmation
+            val isMediaStore = uri.authority == MediaStore.AUTHORITY ||
+                uri.toString().startsWith("content://media/")
+            if (isMediaStore && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                needsConfirm += uri
+                continue
+            }
+
+            // 3. Direct ContentResolver delete fallback (API 26-29 or writable provider)
+            val rows = runCatching { resolver.delete(uri, null, null) }.getOrDefault(0)
+            if (rows > 0) {
+                deletedDirectly++
+            } else {
+                failed++
+            }
+        }
+
+        return OriginalDeleteResult(
+            deletedDirectlyCount = deletedDirectly,
+            needsTrashConfirmUris = needsConfirm,
+            failedCount = failed
+        )
     }
 }

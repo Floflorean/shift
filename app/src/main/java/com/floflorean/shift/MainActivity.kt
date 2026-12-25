@@ -5,11 +5,13 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -174,6 +176,21 @@ class MainActivity : ComponentActivity() {
             ) { uris ->
                 if (uris.isNotEmpty()) {
                     viewModel.addUris(uris)
+                }
+            }
+
+            val trashRequestLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartIntentSenderForResult()
+            ) { /* System trash confirmation finished */ }
+
+            LaunchedEffect(Unit) {
+                viewModel.pendingTrashUris.collectLatest { uris ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && uris.isNotEmpty()) {
+                        runCatching {
+                            val pi = MediaStore.createTrashRequest(context.contentResolver, uris, true)
+                            trashRequestLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                        }
+                    }
                 }
             }
 
@@ -355,6 +372,28 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             )
                                             DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = "Delete original after converting",
+                                                        color = colors.textPrimary
+                                                    )
+                                                },
+                                                trailingIcon = {
+                                                    if (uiState.deleteOriginalAfterConvert) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = null,
+                                                            tint = colors.accent,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    viewModel.toggleDeleteOriginal(!uiState.deleteOriginalAfterConvert)
+                                                }
+                                            )
+                                            DropdownMenuItem(
                                                 text = { Text("New custom preset", color = colors.textPrimary) },
                                                 onClick = {
                                                     menuExpanded = false
@@ -435,6 +474,7 @@ class MainActivity : ComponentActivity() {
                                                 onSetGifFps = viewModel::setGifFps,
                                                 onSetStripAudio = viewModel::setStripAudio,
                                                 onSetCombinePdf = viewModel::setCombineToSinglePdf,
+                                                onToggleDeleteOriginal = viewModel::toggleDeleteOriginal,
                                                 onStartConvert = viewModel::startConversion,
                                                 onCancelConvert = viewModel::cancelConversion,
                                                 onShareResults = { items ->

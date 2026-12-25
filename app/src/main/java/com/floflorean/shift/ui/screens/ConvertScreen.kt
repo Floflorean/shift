@@ -93,6 +93,7 @@ fun ConvertScreen(
     onSetGifFps: (Int) -> Unit,
     onSetStripAudio: (Boolean) -> Unit,
     onSetCombinePdf: (Boolean) -> Unit,
+    onToggleDeleteOriginal: (Boolean) -> Unit,
     onStartConvert: () -> Unit,
     onCancelConvert: () -> Unit,
     onShareResults: (List<ConversionHistoryItem>) -> Unit,
@@ -354,32 +355,32 @@ fun ConvertScreen(
                         uiState.queuedFiles.size > 1 &&
                         uiState.queuedFiles.all { it.kind == MediaKind.IMAGE }
 
-                    if (hasQuality || hasScale || hasGifFps || hasAudioStrip || hasCombinePdf) {
-                        item(key = "options_card") {
-                            OptionsCard(
-                                expanded = optionsExpanded,
-                                onToggleExpand = {
-                                    haptics.tick()
-                                    optionsExpanded = !optionsExpanded
-                                },
-                                enabled = uiState.jobState !is ConversionJobState.Running,
-                                hasQuality = hasQuality,
-                                hasScale = hasScale,
-                                hasGifFps = hasGifFps,
-                                hasAudioStrip = hasAudioStrip,
-                                hasCombinePdf = hasCombinePdf,
-                                quality = uiState.quality,
-                                scale = uiState.scale,
-                                gifFps = uiState.gifFps,
-                                stripAudio = uiState.stripAudio,
-                                combinePdf = uiState.combineToSinglePdf,
-                                onSetQuality = onSetQuality,
-                                onSetScale = onSetScale,
-                                onSetGifFps = onSetGifFps,
-                                onSetStripAudio = onSetStripAudio,
-                                onSetCombinePdf = onSetCombinePdf
-                            )
-                        }
+                    item(key = "options_card") {
+                        OptionsCard(
+                            expanded = optionsExpanded,
+                            onToggleExpand = {
+                                haptics.tick()
+                                optionsExpanded = !optionsExpanded
+                            },
+                            enabled = uiState.jobState !is ConversionJobState.Running,
+                            hasQuality = hasQuality,
+                            hasScale = hasScale,
+                            hasGifFps = hasGifFps,
+                            hasAudioStrip = hasAudioStrip,
+                            hasCombinePdf = hasCombinePdf,
+                            quality = uiState.quality,
+                            scale = uiState.scale,
+                            gifFps = uiState.gifFps,
+                            stripAudio = uiState.stripAudio,
+                            combinePdf = uiState.combineToSinglePdf,
+                            deleteOriginal = uiState.deleteOriginalAfterConvert,
+                            onSetQuality = onSetQuality,
+                            onSetScale = onSetScale,
+                            onSetGifFps = onSetGifFps,
+                            onSetStripAudio = onSetStripAudio,
+                            onSetCombinePdf = onSetCombinePdf,
+                            onToggleDeleteOriginal = onToggleDeleteOriginal
+                        )
                     }
                 }
 
@@ -732,11 +733,13 @@ private fun OptionsCard(
     gifFps: Int,
     stripAudio: Boolean,
     combinePdf: Boolean,
+    deleteOriginal: Boolean,
     onSetQuality: (QualityLevel) -> Unit,
     onSetScale: (ScalePreset) -> Unit,
     onSetGifFps: (Int) -> Unit,
     onSetStripAudio: (Boolean) -> Unit,
-    onSetCombinePdf: (Boolean) -> Unit
+    onSetCombinePdf: (Boolean) -> Unit,
+    onToggleDeleteOriginal: (Boolean) -> Unit
 ) {
     val colors = ShiftTheme.colors
     val haptics = rememberAppHaptics()
@@ -747,6 +750,7 @@ private fun OptionsCard(
         if (hasGifFps) add("$gifFps fps")
         if (hasAudioStrip && stripAudio) add("Muted")
         if (hasCombinePdf && combinePdf) add("Single PDF")
+        if (deleteOriginal) add("Delete original")
     }
 
     Column(
@@ -896,6 +900,40 @@ private fun OptionsCard(
                             )
                         )
                     }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Delete original after converting",
+                            color = colors.textPrimary,
+                            style = ShiftType.RowTitle
+                        )
+                        Text(
+                            text = "Moves gallery media to Trash or deletes SAF files",
+                            color = colors.textSecondary,
+                            style = ShiftType.Caption
+                        )
+                    }
+                    Switch(
+                        checked = deleteOriginal,
+                        enabled = enabled,
+                        onCheckedChange = {
+                            haptics.toggle(it)
+                            onToggleDeleteOriginal(it)
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = colors.accentSolid,
+                            uncheckedThumbColor = colors.textSecondary,
+                            uncheckedTrackColor = colors.surfaceHigh,
+                            uncheckedBorderColor = Color.Transparent
+                        )
+                    )
                 }
             }
         }

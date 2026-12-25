@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -51,8 +55,10 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle testDebugUnitTest assembleRelease --no-daemon
 
-      - name: Copy release APK
-        run: cp app/build/outputs/apk/release/app-release.apk "${{ steps.version.outputs.apk }}"
+      - name: Copy release APKs
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "${{ steps.version.outputs.apk }}"
+          cp app/build/outputs/apk/release/app-release.apk Shift.apk
 
       - name: Remove decoded keystore
         if: always()
@@ -62,18 +68,30 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Shift-${{ steps.version.outputs.tag }}-apk
-          path: ${{ steps.version.outputs.apk }}
+          path: Shift.apk
 
-      - name: Publish GitHub Release
+      - name: Publish versioned GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.version.outputs.tag }}"
           APK="${{ steps.version.outputs.apk }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --clobber
+            gh release upload "$TAG" "$APK" Shift.apk --clobber
           else
-            gh release create "$TAG" "$APK" \
+            gh release create "$TAG" "$APK" Shift.apk \
               --title "Shift $TAG" \
-              --notes "Shift $TAG — Offline Android media converter with Quick Share Sheet overlay, Hybrid Native + FFmpeg engine, Pure AMOLED #000000, Violet accent, ThemeArtPill radial reveal, and 120Hz R8 arm64 release APK."
+              --notes "Shift $TAG — Offline Android media converter with Quick Share Sheet overlay, Hybrid Native + FFmpeg engine, optional auto-delete original files, Pure AMOLED #000000, Violet accent, and 120Hz R8 arm64 release APK."
+          fi
+
+      - name: Update rolling latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest Shift.apk --clobber
+          else
+            gh release create latest Shift.apk \
+              --title "Latest Shift Build" \
+              --notes "Automated R8-optimized arm64 release build (${{ steps.version.outputs.tag }}). Tap \`Shift.apk\` below to download directly on Android."
           fi
